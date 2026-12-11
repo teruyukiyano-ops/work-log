@@ -1,0 +1,9 @@
+{
+  "name": "業務日誌",
+  "short_name": "業務日誌",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1f4b99",
+  "lang": "ja"
+}

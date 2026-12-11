@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1f4b99">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="業務日誌">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>業務日誌</title>
+  <style>
+    :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182230;background:#f4f6fa}
+    *{box-sizing:border-box} body{margin:0;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);max-width:760px;margin-inline:auto}
+    header{padding:22px 4px 12px} h1{margin:0;font-size:27px} .sub{color:#667085;font-size:12px;margin-top:4px}
+    nav{display:flex;gap:8px;margin:10px 0 16px} nav button{flex:1}
+    button,.btn{border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:650;background:#e6ebf3;color:#1f2937;cursor:pointer}
+    button.primary{background:#1f4b99;color:white} button.active{background:#1f4b99;color:white}
+    .card{background:white;border:1px solid #e4e8ef;border-radius:16px;padding:15px;margin:12px 0;box-shadow:0 2px 8px #15233b08}
+    label{display:block;font-size:13px;font-weight:700;color:#475467;margin:12px 0 6px}
+    input,textarea{width:100%;font:inherit;font-size:16px;padding:11px;border:1px solid #d0d5dd;border-radius:10px;background:#fff;color:#182230}
+    textarea{min-height:74px;resize:vertical}
+    .time-row{border:1px solid #e5e9f0;border-radius:12px;padding:11px;margin:10px 0;background:#fbfcfe}
+    .time-head{display:grid;grid-template-columns:1fr auto 1fr auto;gap:7px;align-items:center}
+    .time-head input{min-width:0;padding:9px}
+    .time-row textarea{margin-top:8px;min-height:62px}
+    .row-actions{display:flex;justify-content:flex-end;margin-top:6px}
+    .small{font-size:12px;color:#667085}.status{font-size:12px;color:#16804a;min-height:18px}
+    .entry{padding:12px 0;border-bottom:1px solid #edf0f4}.entry:last-child{border:0}
+    .entry-title{font-weight:750}.entry-preview{font-size:13px;color:#667085;margin-top:5px;white-space:pre-wrap}
+    .entry-detail{margin-top:10px;padding:10px;background:#f7f8fb;border-radius:10px;white-space:pre-wrap;font-size:14px}
+    .hidden{display:none!important}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.toolbar button{flex:1}
+    .danger{background:#fff0f0;color:#b42318}.empty{text-align:center;color:#667085;padding:24px 8px}
+    footer{text-align:center;color:#98a2b3;font-size:11px;padding:18px}
+  </style>
+</head>
+<body>
+<header><h1>業務日誌</h1><div class="sub">時間別の業務記録・自動保存・検索・Excel出力</div></header>
+<nav>
+  <button id="tabWrite" class="active" type="button">日誌を書く</button>
+  <button id="tabHistory" type="button">過去の日誌</button>
+</nav>
+
+<main id="writeView">
+  <section class="card">
+    <label for="workDate">日付</label><input id="workDate" type="date">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:18px">
+      <strong>時間別業務記録</strong><span class="small">入力内容は自動保存</span>
+    </div>
+    <div id="timeRows"></div>
+    <button id="addRow" type="button" style="width:100%">＋ 時間枠を追加</button>
+    <label for="reflection">今日の感想</label>
+    <textarea id="reflection" placeholder="今日の仕事を通して感じたこと、気づき、学んだことなど"></textarea>
+    <label for="summary">一日の振り返り・連絡事項</label>
+    <textarea id="summary" placeholder="成果、反省点、連絡事項など"></textarea>
+    <div id="saveStatus" class="status" aria-live="polite">この端末に自動保存されます</div>
+  </section>
+  <section class="card">
+    <strong>データの書き出し</strong>
+    <p class="small">Excelで開けるCSV形式で、保存済みの日誌をまとめて出力します。</p>
+    <button id="export" class="primary" type="button" style="width:100%">Excel用CSVをダウンロード</button>
+  </section>
+</main>
+
+<main id="historyView" class="hidden">
+  <section class="card">
+    <label for="search">日付・業務内容で検索</label>
+    <input id="search" type="search" placeholder="例：2026-12、会議、資料作成">
+    <div class="toolbar" style="margin-top:10px">
+      <button id="exportHistory" class="primary" type="button">Excel用CSV出力</button>
+      <button id="backup" type="button">バックアップ保存</button>
+    </div>
+    <div id="entries"></div>
+  </section>
+</main>
+<footer>業務日誌 · 個人用</footer>
+
+<script>
+(() => {
+  const KEY = "gyomuNisshi.v1";
+  const $ = id => document.getElementById(id);
+  const today = new Date();
+  const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  let records = load();
+  let rows = [];
+  let saveTimer;
+
+  function load(){ try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } }
+  function saveAll(){ localStorage.setItem(KEY, JSON.stringify(records)); $("saveStatus").textContent = "✓ 自動保存済み"; }
+  function defaultRows(){ return [
+    ["09:00","10:00",""],["10:00","11:00",""],["11:00","12:00",""],
+    ["12:00","13:00",""],["13:00","14:00",""],["14:00","15:00",""],
+    ["15:00","16:00",""],["16:00","17:00",""]
+  ].map(([start,end,task])=>({start,end,task})); }
+  function currentRecord(){ return {date:$("workDate").value, rows:rows.map(r=>({...r})), reflection:$("reflection").value, summary:$("summary").value, updatedAt:new Date().toISOString()}; }
+  function scheduleSave(){
+    $("saveStatus").textContent = "保存中…";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const rec = currentRecord();
+      if(!rec.date) return;
+      const hasContent = rec.rows.some(r=>r.task.trim()) || rec.reflection.trim() || rec.summary.trim();
+      if(hasContent) records[rec.date] = rec;
+      else delete records[rec.date];
+      saveAll();
+    }, 350);
+  }
+  function renderRows(){
+    const host = $("timeRows"); host.innerHTML = "";
+    rows.forEach((r,i) => {
+      const wrap = document.createElement("div"); wrap.className="time-row";
+      const head = document.createElement("div"); head.className="time-head";
+      const start = document.createElement("input"); start.type="time"; start.value=r.start; start.ariaLabel="開始時刻";
+      const sep = document.createElement("span"); sep.textContent="〜";
+      const end = document.createElement("input"); end.type="time"; end.value=r.end; end.ariaLabel="終了時刻";
+      const del = document.createElement("button"); del.type="button"; del.textContent="削除"; del.className="danger"; del.style.padding="9px";
+      start.addEventListener("change",()=>{r.start=start.value;scheduleSave()});
+      end.addEventListener("change",()=>{r.end=end.value;scheduleSave()});
+      del.addEventListener("click",()=>{rows.splice(i,1);renderRows();scheduleSave()});
+      head.append(start,sep,end,del);
+      const task=document.createElement("textarea"); task.placeholder="この時間に行った業務"; task.value=r.task;
+      task.addEventListener("input",()=>{r.task=task.value;scheduleSave()});
+      wrap.append(head,task); host.append(wrap);
+    });
+  }
+  function openDate(date){
+    $("workDate").value=date;
+    const rec=records[date];
+    rows=rec ? rec.rows.map(r=>({...r})) : defaultRows();
+    $("reflection").value=rec?.reflection || "";
+    $("summary").value=rec?.summary || "";
+    renderRows();
+    $("saveStatus").textContent=rec ? "保存済みの日誌を表示中" : "新しい日誌：入力すると自動保存";
+  }
+  function switchTab(which){
+    const write=which==="write";
+    $("writeView").classList.toggle("hidden",!write);
+    $("historyView").classList.toggle("hidden",write);
+    $("tabWrite").classList.toggle("active",write);
+    $("tabHistory").classList.toggle("active",!write);
+    if(!write) renderHistory();
+  }
+  function renderHistory(){
+    const q=$("search").value.trim().toLowerCase();
+    const host=$("entries"); host.innerHTML="";
+    const list=Object.values(records).sort((a,b)=>b.date.localeCompare(a.date)).filter(rec=>{
+      const hay=[rec.date,rec.reflection,rec.summary,...rec.rows.map(r=>`${r.start} ${r.end} ${r.task}`)].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+    if(!list.length){host.innerHTML='<div class="empty">該当する日誌はありません</div>';return;}
+    list.forEach(rec=>{
+      const box=document.createElement("div");box.className="entry";
+      const title=document.createElement("div");title.className="entry-title";title.textContent=rec.date;
+      const filled=rec.rows.filter(r=>r.task.trim());
+      const preview=document.createElement("div");preview.className="entry-preview";
+      preview.textContent=filled.slice(0,2).map(r=>`${r.start}〜${r.end} ${r.task}`).join(" / ") || "業務記録なし";
+      const actions=document.createElement("div");actions.className="toolbar";actions.style.marginTop="8px";
+      const edit=document.createElement("button");edit.textContent="開いて編集";edit.type="button";
+      edit.addEventListener("click",()=>{switchTab("write");openDate(rec.date)});
+      const del=document.createElement("button");del.textContent="削除";del.type="button";del.className="danger";
+      del.addEventListener("click",()=>{if(confirm(`${rec.date}の日誌を削除しますか？`)){delete records[rec.date];saveAll();renderHistory()}});
+      actions.append(edit,del);box.append(title,preview,actions);host.append(box);
+    });
+  }
+  function csvCell(v){return `"${String(v??"").replace(/"/g,'""')}"`;}
+  function exportCSV(){
+    const list=Object.values(records).sort((a,b)=>a.date.localeCompare(b.date));
+    if(!list.length){alert("出力できる日誌がありません。");return;}
+    const lines=[["日付","開始時刻","終了時刻","業務内容","今日の感想","一日の振り返り・連絡事項"]];
+    list.forEach(rec=>{
+      const used=rec.rows.filter(r=>r.task.trim());
+      if(!used.length) lines.push([rec.date,"","","",rec.reflection||"",rec.summary||""]);
+      else used.forEach((r,i)=>lines.push([rec.date,r.start,r.end,r.task,i===0?(rec.reflection||""):"",i===0?(rec.summary||""):""]));
+    });
+    const csv="\uFEFF"+lines.map(row=>row.map(csvCell).join(",")).join("\r\n");
+    const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
+    const url=URL.createObjectURL(blob);const a=document.createElement("a");
+    a.href=url;a.download=`業務日誌_${localDate(new Date())}.csv`;document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
+  $("tabWrite").addEventListener("click",()=>switchTab("write"));
+  $("tabHistory").addEventListener("click",()=>switchTab("history"));
+  $("workDate").addEventListener("change",()=>openDate($("workDate").value));
+  $("reflection").addEventListener("input",scheduleSave);
+  $("summary").addEventListener("input",scheduleSave);
+  $("addRow").addEventListener("click",()=>{
+    const last=rows[rows.length-1]; const start=last?.end || "17:00";
+    const [h,m]=start.split(":").map(Number); const d=new Date();d.setHours(h,m+60,0,0);
+    const end=`${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+    rows.push({start,end,task:""});renderRows();scheduleSave();
+  });
+  $("search").addEventListener("input",renderHistory);
+  $("export").addEventListener("click",exportCSV);
+  $("exportHistory").addEventListener("click",exportCSV);
+  $("backup").addEventListener("click",()=>{
+    const blob=new Blob([JSON.stringify(records,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);const a=document.createElement("a");
+    a.href=url;a.download=`業務日誌バックアップ_${localDate(new Date())}.json`;document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+  });
+  openDate(localDate(today));
+  if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+})();
+</script>
+</body>
+</html>
